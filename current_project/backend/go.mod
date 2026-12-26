@@ -1,5 +1,5 @@
 module github.com/virtualpilotlight/makeup-app/current_project/backend
 
-go 1.27.5
+go 1.25
 
-require github.com/gorilla/mux v1.8.1
+require github.com/lib/pq v1.12.3

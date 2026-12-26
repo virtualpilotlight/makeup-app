@@ -1,54 +1,64 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Button, Card, Container, Header, Icon, Message, Segment } from "semantic-ui-react";
-import "semantic-ui-css/semantic.min.css";
+import { api } from "./api.js";
+import Products from "./Products.jsx";
+import Looks from "./Looks.jsx";
+import "./styles.css";
 
-const endpoint = "http://localhost:8080";
-
-function CardItems() {
-  const [items, setItems] = useState([]);
+function App() {
+  const [tab, setTab] = useState("products");
+  const [products, setProducts] = useState([]);
+  const [looks, setLooks] = useState([]);
+  const [query, setQuery] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    fetch(`${endpoint}/events`)
-      .then((res) => {
-        if (!res.ok) throw new Error(`server said ${res.status}`);
-        return res.json();
-      })
-      .then(setItems)
-      .catch((err) => setError(err.message));
-  }, []);
+  async function reload() {
+    try {
+      const [p, l] = await Promise.all([api("/products"), api("/looks")]);
+      setProducts(p);
+      setLooks(l);
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+  useEffect(() => { reload(); }, []);
 
-  if (error) return <Message negative>Could not load items: {error}</Message>;
+  // run an action, then refresh; report errors in one place
+  async function run(action) {
+    try {
+      await action();
+      await reload();
+      return true;
+    } catch (err) {
+      setError(err.message);
+      return false;
+    }
+  }
+
+  const q = query.trim().toLowerCase();
+  const shown = products.filter((p) =>
+    [p.name, p.brand, p.type, p.color, p.scent, p.notes, p.ingredients, ...Object.values(p.details)]
+      .join(" ").toLowerCase().includes(q));
 
   return (
-    <Card.Group itemsPerRow={1}>
-      {items.map((item) => (
-        <Card color="purple" key={item.ID}>
-          <Card.Content>
-            <Card.Header>{item.Title}</Card.Header>
-            <Card.Description>{item.Description}</Card.Description>
-          </Card.Content>
-          <Card.Content extra>
-            {/* these buttons don't do anything yet */}
-            <div className="ui three buttons">
-              <Button inverted color="blue"><Icon name="star" />have it</Button>
-              <Button inverted color="pink"><Icon name="heart" />want it</Button>
-              <Button inverted color="violet"><Icon name="info circle" />more info</Button>
-            </div>
-          </Card.Content>
-        </Card>
-      ))}
-    </Card.Group>
+    <main>
+      <header>
+        <h1>MakeupDB</h1>
+        <nav>
+          {["products", "looks"].map((t) => (
+            <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
+          ))}
+        </nav>
+      </header>
+      {error && <p className="error" role="alert">{error}</p>}
+      {tab === "products" ? (
+        <Products products={shown} query={query} setQuery={setQuery} run={run} />
+      ) : (
+        <Looks looks={looks} products={products} run={run} />
+      )}
+    </main>
   );
 }
 
-createRoot(document.getElementById("app")).render(
-  <Container>
-    <Segment inverted>
-      <Header as="h1" color="violet">MakeupDB</Header>
-      <p>this is an app to store your makeup</p>
-    </Segment>
-    <CardItems />
-  </Container>
-);
+createRoot(document.getElementById("app")).render(<App />);

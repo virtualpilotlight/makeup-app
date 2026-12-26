@@ -1,0 +1,85 @@
+/* Colors live here: change these to restyle the whole app. */
+:root {
+  color-scheme: dark;
+  --violet: #8b5cf6;
+  --pink: #f472b6;
+  --blue: #60c5fa;
+  --bg: #0e0b16;
+  --panel: #1a1527;
+  --line: #352b4d;
+  --text: #f1ecfa;
+  --muted: #a89fbd;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: var(--text);
+  background:
+    radial-gradient(60rem 40rem at 0% 0%, #3b1d6e88, transparent),
+    radial-gradient(50rem 40rem at 100% 20%, #7a225c66, transparent),
+    var(--bg) fixed;
+}
+main { max-width: 68rem; margin: 0 auto; padding: 1rem; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
+h1 {
+  font-size: 2.4rem;
+  margin: 0.5rem 0;
+  background: linear-gradient(90deg, var(--violet), var(--pink), var(--blue));
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+h2 { margin: 0.4rem 0 0; font-size: 1.2rem; }
+a { color: var(--blue); overflow-wrap: anywhere; }
+input, select, textarea, button, .button {
+  font: inherit;
+  color: var(--text);
+  background: #120e1e;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  padding: 0.45rem 0.8rem;
+  max-width: 100%;
+}
+button, .button { cursor: pointer; }
+button:hover, .button:hover { border-color: var(--pink); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.primary, button.active {
+  background: linear-gradient(90deg, var(--violet), var(--pink));
+  border-color: transparent;
+  color: #150b24;
+  font-weight: 600;
+}
+nav { display: flex; gap: 0.5rem; }
+.toolbar, .row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.6rem 0; }
+.toolbar input { flex: 1; }
+.row input { flex: 1; min-width: 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+.card {
+  border: 1px solid transparent;
+  border-radius: 1.1rem;
+  padding: 1rem;
+  background:
+    linear-gradient(var(--panel), var(--panel)) padding-box,
+    linear-gradient(135deg, var(--violet), var(--line) 45%, var(--pink)) border-box;
+}
+.editor { margin: 1rem 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.7rem; margin: 0.7rem 0; }
+label { display: grid; gap: 0.2rem; color: var(--muted); }
+label.button { display: inline-block; color: var(--text); }
+textarea { width: 100%; }
+.match { display: block; margin: 0.3rem 0; text-align: left; }
+.photos { display: flex; gap: 0.5rem; overflow-x: auto; }
+figure { margin: 0 0 0.6rem; position: relative; flex: none; }
+figure img { height: 9rem; border-radius: 0.7rem; display: block; }
+figure button { position: absolute; top: 0.3rem; right: 0.3rem; padding: 0 0.5rem; }
+.tag { font-size: 0.75rem; border: 1px solid var(--line); border-radius: 1rem; padding: 0.1rem 0.6rem; color: var(--blue); }
+.stars { color: var(--pink); margin: 0.2rem 0; letter-spacing: 0.15em; }
+.muted { color: var(--muted); margin: 0.2rem 0; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 0 0.8rem; margin: 0.5rem 0; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+.good { color: #6ee7b7; }
+.bad, .error { color: #fda4af; }

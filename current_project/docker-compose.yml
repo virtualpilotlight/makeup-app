@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: makeup
+      POSTGRES_DB: makeup
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?copy .env.example to .env and set DB_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/postgresql/data   # your data lives here
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "makeup"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://makeup:${DB_PASSWORD}@db:5432/makeup?sslmode=disable
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:80"   # this computer only: there is no login yet
+    depends_on:
+      - api
+
+volumes:
+  dbdata:
