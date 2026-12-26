@@ -20,6 +20,8 @@ services:
       DATABASE_URL: postgres://makeup:${DB_PASSWORD}@db:5432/makeup?sslmode=disable
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      ALLOW_SIGNUPS: ${ALLOW_SIGNUPS:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     depends_on:
       db:
         condition: service_healthy

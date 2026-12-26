@@ -17,3 +17,12 @@ Open http://localhost:8000
     docker compose restart web       # so nginx sees the new copies
 
 The database password is fixed the first time the database is created.
+
+## Accounts
+The first account created keeps everything saved before logins existed, so create yours first.
+Each user sees only their own products and looks.
+To stop new sign ups, set ALLOW_SIGNUPS=false in .env, then: docker compose up -d
+There is no password reset yet.
+
+## Categories
+Edit frontend/src/categories.jsx, then rebuild.

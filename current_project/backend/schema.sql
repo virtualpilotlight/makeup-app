@@ -42,3 +42,23 @@ CREATE TABLE IF NOT EXISTS look_products (
   step       INT NOT NULL,
   PRIMARY KEY (look_id, product_id)
 );
+
+-- Added with logins. These run on every start and are safe to repeat,
+-- so a database made by the earlier version upgrades without losing anything.
+CREATE TABLE IF NOT EXISTS users (
+  id            BIGSERIAL PRIMARY KEY,
+  username      TEXT NOT NULL UNIQUE,
+  password_salt BYTEA NOT NULL,
+  password_hash BYTEA NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash BYTEA PRIMARY KEY,
+  user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE products ADD COLUMN IF NOT EXISTS subtype TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS url TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE looks    ADD COLUMN IF NOT EXISTS user_id BIGINT REFERENCES users(id) ON DELETE CASCADE;

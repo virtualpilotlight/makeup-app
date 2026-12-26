@@ -1,20 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
-
-// The extra fields shown for each type. Add to these lists to track more.
-const TYPES = {
-  lips: ["finish", "flavor"],
-  eyes: ["finish", "formula"],
-  face: ["finish", "coverage"],
-  skincare: ["skin type", "time of day"],
-  nails: ["finish", "coats needed"],
-  fragrance: ["top notes", "base notes"],
-  hair: ["hair type", "hold"],
-  other: [],
-};
+import { TYPES, subtypesOf, SubtypeOptions } from "./categories.jsx";
 
 const empty = {
-  name: "", brand: "", type: "lips", color: "", scent: "", barcode: "", ingredients: "",
+  name: "", brand: "", type: "lips", subtype: "", url: "", color: "", scent: "", barcode: "", ingredients: "",
   notes: "", status: "have", rating: 0, claimedHours: 0, details: {},
 };
 
@@ -24,12 +13,15 @@ export default function ProductForm({ product, run, close }) {
   const [sources, setSources] = useState([]);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
+  const form = useRef(null);
+  // "edit" may be far down the page, so bring the form into view
+  useEffect(() => { form.current.scrollIntoView({ behavior: "smooth" }); }, []);
 
   const set = (key) => (e) => setP((old) => ({ ...old, [key]: e.target.value }));
   // lookups only fill blanks, so they never overwrite what you typed
   const fill = (found) => setP((old) => {
     const next = { ...old };
-    for (const key of ["name", "brand", "color", "scent", "barcode", "ingredients", "notes", "claimedHours"]) {
+    for (const key of ["name", "brand", "color", "scent", "barcode", "ingredients", "notes", "claimedHours", "url"]) {
       if (found[key] && !next[key]) next[key] = found[key];
     }
     return next;
@@ -55,14 +47,18 @@ export default function ProductForm({ product, run, close }) {
   const searchAI = () => lookup("searching the web, this can take a minute...", async () => {
     const found = await api("/lookup/ai", { method: "POST", json: { query: term || p.barcode } });
     fill(found);
-    if (TYPES[found.type] && !product.id) setP((old) => ({ ...old, type: found.type }));
+    setP((old) => {
+      const type = !product.id && TYPES[found.type] ? found.type : old.type;
+      const guess = subtypesOf(type).includes(found.subtype) ? found.subtype : "";
+      return { ...old, type, subtype: old.subtype || guess };
+    });
     setSources((found.sources || []).filter((u) => /^https?:\/\//.test(u)));
     setMessage("Filled in the blank fields. Check them before saving, AI can be wrong.");
   });
 
   async function save(e) {
     e.preventDefault();
-    const fields = TYPES[p.type] || [];
+    const fields = TYPES[p.type]?.fields ?? [];
     const body = {
       ...p,
       rating: Number(p.rating),
@@ -79,7 +75,7 @@ export default function ProductForm({ product, run, close }) {
   );
 
   return (
-    <form className="card editor" onSubmit={save}>
+    <form className="card editor" onSubmit={save} ref={form}>
       <h2>{product.id ? "edit product" : "new product"}</h2>
       <div className="fields">
         {input("name", "name", { required: true })}
@@ -101,8 +97,14 @@ export default function ProductForm({ product, run, close }) {
       {sources.map((u) => <p key={u}><a href={u} target="_blank" rel="noreferrer">{u}</a></p>)}
       <div className="fields">
         <label>type
-          <select value={p.type} onChange={set("type")}>
+          <select value={p.type} onChange={(e) => setP({ ...p, type: e.target.value, subtype: "" })}>
             {Object.keys(TYPES).map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </label>
+        <label>category
+          <select value={p.subtype} onChange={set("subtype")}>
+            <option value="">(choose one)</option>
+            <SubtypeOptions type={p.type} />
           </select>
         </label>
         <label>list
@@ -119,13 +121,14 @@ export default function ProductForm({ product, run, close }) {
         {input("color", "color / shade")}
         {input("scent", "scent")}
         {input("claimedHours", "claimed wear (hours)", { type: "number", min: 0, step: 0.5 })}
-        {(TYPES[p.type] || []).map((f) => (
+        {(TYPES[p.type]?.fields ?? []).map((f) => (
           <label key={f}>{f}
             <input value={p.details[f] || ""}
               onChange={(e) => setP({ ...p, details: { ...p.details, [f]: e.target.value } })} />
           </label>
         ))}
       </div>
+      {input("url", "link to product", { type: "url", placeholder: "https://..." })}
       <label>ingredients<textarea rows="3" value={p.ingredients} onChange={set("ingredients")} /></label>
       <label>notes<textarea rows="2" value={p.notes} onChange={set("notes")} /></label>
       <p className="muted">

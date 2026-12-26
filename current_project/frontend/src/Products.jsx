@@ -1,23 +1,37 @@
 import React, { useState } from "react";
 import { api } from "./api.js";
 import ProductForm from "./ProductForm.jsx";
+import { TYPES, SubtypeOptions } from "./categories.jsx";
 
 export default function Products({ products, query, setQuery, run }) {
   const [editing, setEditing] = useState(null); // null, {} for new, or a product
+  const [type, setType] = useState("");
+  const [subtype, setSubtype] = useState("");
+  const shown = products.filter((p) => (!type || p.type === type) && (!subtype || p.subtype === subtype));
 
   return (
     <>
       <div className="toolbar">
         <input type="search" placeholder="search name, brand, color, ingredient..."
           value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select aria-label="filter by type" value={type} onChange={(e) => { setType(e.target.value); setSubtype(""); }}>
+          <option value="">all types</option>
+          {Object.keys(TYPES).map((t) => <option key={t}>{t}</option>)}
+        </select>
+        {type && (
+          <select aria-label="filter by category" value={subtype} onChange={(e) => setSubtype(e.target.value)}>
+            <option value="">all categories</option>
+            <SubtypeOptions type={type} />
+          </select>
+        )}
         <button className="primary" onClick={() => setEditing({})}>+ add product</button>
       </div>
       {editing && (
         <ProductForm key={editing.id ?? "new"} product={editing} run={run} close={() => setEditing(null)} />
       )}
-      {products.length === 0 && <p className="muted">Nothing here yet.</p>}
+      {shown.length === 0 && <p className="muted">Nothing here yet.</p>}
       <div className="grid">
-        {products.map((p) => <Card key={p.id} p={p} run={run} edit={() => setEditing(p)} />)}
+        {shown.map((p) => <Card key={p.id} p={p} run={run} edit={() => setEditing(p)} />)}
       </div>
     </>
   );
@@ -25,6 +39,8 @@ export default function Products({ products, query, setQuery, run }) {
 
 function Card({ p, run, edit }) {
   const [hours, setHours] = useState("");
+  const [open, setOpen] = useState(false);
+  const long = p.notes.length > 120 || p.notes.split("\n").length > 3;
 
   async function logWear(e) {
     e.preventDefault();
@@ -57,12 +73,18 @@ function Card({ p, run, edit }) {
           </figure>
         ))}
       </div>
-      <span className="tag">{p.type}</span> <span className="tag">{p.status} it</span>
+      <div className="tags">
+        <span className="tag">{p.type}</span>
+        {p.subtype && <span className="tag">{p.subtype}</span>}
+        <span className="tag">{p.status} it</span>
+      </div>
       <h2>{p.name}</h2>
       <p className="muted">{p.brand}</p>
       <p className="stars" aria-label={`${p.rating} out of 5`}>{"★".repeat(p.rating)}{"☆".repeat(5 - p.rating)}</p>
       <dl>{extras.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}</dl>
-      {p.notes && <p>{p.notes}</p>}
+      {p.notes && <p className={open ? "notes" : "notes clamped"}>{p.notes}</p>}
+      {long && <button className="quiet more" onClick={() => setOpen(!open)}>{open ? "show less" : "show more"}</button>}
+      {/^https?:\/\//.test(p.url) && <p><a href={p.url} target="_blank" rel="noreferrer">view product ↗</a></p>}
       {p.ingredients && <details><summary>ingredients</summary>{p.ingredients}</details>}
       <p>
         {p.wearCount > 0
@@ -80,12 +102,12 @@ function Card({ p, run, edit }) {
           value={hours} onChange={(e) => setHours(e.target.value)} />
         <button>log</button>
       </form>
-      <div className="row">
+      <div className="row actions">
         <label className="button">add photo
           <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={upload} hidden />
         </label>
         <button onClick={edit}>edit</button>
-        <button onClick={() => confirm(`Delete ${p.name}?`) && run(() => api(`/products/${p.id}`, { method: "DELETE" }))}>
+        <button className="quiet danger" onClick={() => confirm(`Delete ${p.name}?`) && run(() => api(`/products/${p.id}`, { method: "DELETE" }))}>
           delete
         </button>
       </div>

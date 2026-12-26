@@ -3,9 +3,10 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api.js";
 import Products from "./Products.jsx";
 import Looks from "./Looks.jsx";
+import Login from "./Login.jsx";
 import "./styles.css";
 
-function App() {
+function Home({ user, signOut }) {
   const [tab, setTab] = useState("products");
   const [products, setProducts] = useState([]);
   const [looks, setLooks] = useState([]);
@@ -19,6 +20,7 @@ function App() {
       setLooks(l);
       setError("");
     } catch (err) {
+      if (err.status === 401) return signOut();
       setError(err.message);
     }
   }
@@ -31,14 +33,15 @@ function App() {
       await reload();
       return true;
     } catch (err) {
-      setError(err.message);
+      if (err.status === 401) signOut();
+      else setError(err.message);
       return false;
     }
   }
 
   const q = query.trim().toLowerCase();
   const shown = products.filter((p) =>
-    [p.name, p.brand, p.type, p.color, p.scent, p.notes, p.ingredients, ...Object.values(p.details)]
+    [p.name, p.brand, p.type, p.subtype, p.color, p.scent, p.notes, p.ingredients, ...Object.values(p.details)]
       .join(" ").toLowerCase().includes(q));
 
   return (
@@ -50,6 +53,12 @@ function App() {
             <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>
           ))}
         </nav>
+        <div className="account">
+          <span className="muted">{user.username}</span>
+          <button className="quiet" onClick={async () => { await api("/logout", { method: "POST" }).catch(() => {}); signOut(); }}>
+            log out
+          </button>
+        </div>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {tab === "products" ? (
@@ -59,6 +68,17 @@ function App() {
       )}
     </main>
   );
+}
+
+function App() {
+  const [user, setUser] = useState(undefined); // undefined while checking
+
+  useEffect(() => { api("/me").then(setUser).catch(() => setUser(null)); }, []);
+
+  if (user === undefined) return null;
+  if (user === null) return <Login onLogin={setUser} />;
+  // the key throws away one user's data before showing another's
+  return <Home key={user.username} user={user} signOut={() => setUser(null)} />;
 }
 
 createRoot(document.getElementById("app")).render(<App />);

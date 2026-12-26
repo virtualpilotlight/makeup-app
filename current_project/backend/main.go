@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -27,6 +28,8 @@ type product struct {
 	Name         string            `json:"name"`
 	Brand        string            `json:"brand"`
 	Type         string            `json:"type"`
+	Subtype      string            `json:"subtype"`
+	URL          string            `json:"url"`
 	Color        string            `json:"color"`
 	Scent        string            `json:"scent"`
 	Barcode      string            `json:"barcode"`
@@ -43,7 +46,7 @@ type product struct {
 }
 
 const selectProducts = `
-SELECT p.id, p.name, p.brand, p.type, p.color, p.scent, p.barcode, p.ingredients,
+SELECT p.id, p.name, p.brand, p.type, p.subtype, p.url, p.color, p.scent, p.barcode, p.ingredients,
        p.notes, p.status, p.rating, p.claimed_hours, p.details,
        COALESCE((SELECT json_agg(id ORDER BY id) FROM photos WHERE product_id = p.id), '[]'),
        COALESCE((SELECT AVG(hours_lasted) FROM wear_logs WHERE product_id = p.id), 0),
@@ -53,9 +56,9 @@ FROM products p`
 func (s *server) listProducts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	rows, err := s.db.QueryContext(r.Context(), selectProducts+`
-		WHERE $1 = '' OR strpos(lower(concat_ws(' ', p.name, p.brand, p.type, p.color,
-		      p.scent, p.notes, p.ingredients, p.details::text)), lower($1)) > 0
-		ORDER BY p.created_at DESC, p.id DESC`, q)
+		WHERE p.user_id = $2 AND ($1 = '' OR strpos(lower(concat_ws(' ', p.name, p.brand, p.type, p.color,
+		      p.scent, p.notes, p.ingredients, p.details::text, p.subtype)), lower($1)) > 0)
+		ORDER BY p.created_at DESC, p.id DESC`, q, userID(r))
 	if err != nil {
 		fail(w, err)
 		return
@@ -66,7 +69,7 @@ func (s *server) listProducts(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var p product
 		var details, photos []byte
-		if err := rows.Scan(&p.ID, &p.Name, &p.Brand, &p.Type, &p.Color, &p.Scent, &p.Barcode,
+		if err := rows.Scan(&p.ID, &p.Name, &p.Brand, &p.Type, &p.Subtype, &p.URL, &p.Color, &p.Scent, &p.Barcode,
 			&p.Ingredients, &p.Notes, &p.Status, &p.Rating, &p.ClaimedHours, &details,
 			&photos, &p.AvgHours, &p.WearCount); err != nil {
 			fail(w, err)
@@ -96,6 +99,11 @@ func (s *server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "need a name, a rating from 0 to 5 and hours of 0 or more", http.StatusBadRequest)
 		return
 	}
+	p.URL = strings.TrimSpace(p.URL)
+	if p.URL != "" && !isWebLink(p.URL) {
+		http.Error(w, "the link must start with http:// or https://", http.StatusBadRequest)
+		return
+	}
 	if p.Status != "want" {
 		p.Status = "have"
 	}
@@ -104,11 +112,12 @@ func (s *server) saveProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	details, _ := json.Marshal(p.Details)
 	args := []any{p.Name, p.Brand, p.Type, p.Color, p.Scent, p.Barcode, p.Ingredients,
-		p.Notes, p.Status, p.Rating, p.ClaimedHours, string(details)}
+		p.Notes, p.Status, p.Rating, p.ClaimedHours, string(details),
+		p.Subtype, p.URL, userID(r)}
 
 	query := `INSERT INTO products (name, brand, type, color, scent, barcode, ingredients,
-		notes, status, rating, claimed_hours, details)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`
+		notes, status, rating, claimed_hours, details, subtype, url, user_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`
 	status := http.StatusCreated
 	if r.Method == http.MethodPut {
 		id, ok := pathID(w, r)
@@ -116,8 +125,8 @@ func (s *server) saveProduct(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		query = `UPDATE products SET name=$1, brand=$2, type=$3, color=$4, scent=$5, barcode=$6,
-			ingredients=$7, notes=$8, status=$9, rating=$10, claimed_hours=$11, details=$12
-			WHERE id=$13 RETURNING id`
+			ingredients=$7, notes=$8, status=$9, rating=$10, claimed_hours=$11, details=$12,
+			subtype=$13, url=$14 WHERE user_id=$15 AND id=$16 RETURNING id`
 		args = append(args, id)
 		status = http.StatusOK
 	}
@@ -129,14 +138,31 @@ func (s *server) saveProduct(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, map[string]int64{"id": id})
 }
 
-// remove deletes one row. The query must be a constant, never user input.
+func isWebLink(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// owns reports whether the product belongs to the signed in user, and answers 404 if not.
+func (s *server) owns(w http.ResponseWriter, r *http.Request, productID int64) bool {
+	var one int
+	if err := s.db.QueryRowContext(r.Context(), `SELECT 1 FROM products WHERE id=$1 AND user_id=$2`,
+		productID, userID(r)).Scan(&one); err != nil {
+		fail(w, err)
+		return false
+	}
+	return true
+}
+
+// remove deletes one row. The query must be a constant that takes the row id
+// and the user id, never user input.
 func (s *server) remove(query string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, ok := pathID(w, r)
 		if !ok {
 			return
 		}
-		res, err := s.db.ExecContext(r.Context(), query, id)
+		res, err := s.db.ExecContext(r.Context(), query, id, userID(r))
 		if err != nil {
 			fail(w, err)
 			return
@@ -153,7 +179,7 @@ const maxPhoto = 5 << 20
 
 func (s *server) addPhoto(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
-	if !ok {
+	if !ok || !s.owns(w, r, id) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPhoto+1<<16)
@@ -191,19 +217,21 @@ func (s *server) getPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	var kind string
 	var data []byte
-	err := s.db.QueryRowContext(r.Context(), `SELECT content_type, data FROM photos WHERE id=$1`, id).Scan(&kind, &data)
+	err := s.db.QueryRowContext(r.Context(), `SELECT f.content_type, f.data FROM photos f
+		JOIN products p ON p.id = f.product_id WHERE f.id=$1 AND p.user_id=$2`, id, userID(r)).Scan(&kind, &data)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Write(data)
 }
 
 func (s *server) addWear(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
-	if !ok {
+	if !ok || !s.owns(w, r, id) {
 		return
 	}
 	var in struct {
@@ -236,7 +264,7 @@ func (s *server) listLooks(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT l.id, l.name, l.description,
 		  COALESCE((SELECT json_agg(product_id ORDER BY step) FROM look_products WHERE look_id = l.id), '[]')
-		FROM looks l ORDER BY l.id DESC`)
+		FROM looks l WHERE l.user_id = $1 ORDER BY l.id DESC`, userID(r))
 	if err != nil {
 		fail(w, err)
 		return
@@ -272,14 +300,19 @@ func (s *server) addLook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "a look needs a name", http.StatusBadRequest)
 		return
 	}
+	for _, pid := range l.ProductIDs {
+		if !s.owns(w, r, pid) {
+			return
+		}
+	}
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
 		fail(w, err)
 		return
 	}
 	defer tx.Rollback()
-	if err := tx.QueryRow(`INSERT INTO looks (name, description) VALUES ($1,$2) RETURNING id`,
-		l.Name, l.Description).Scan(&l.ID); err != nil {
+	if err := tx.QueryRow(`INSERT INTO looks (name, description, user_id) VALUES ($1,$2,$3) RETURNING id`,
+		l.Name, l.Description, userID(r)).Scan(&l.ID); err != nil {
 		fail(w, err)
 		return
 	}
@@ -349,19 +382,27 @@ func requireHeader(next http.Handler) http.Handler {
 
 func (s *server) routes() http.Handler {
 	m := http.NewServeMux()
-	m.HandleFunc("GET /api/products", s.listProducts)
-	m.HandleFunc("POST /api/products", s.saveProduct)
-	m.HandleFunc("PUT /api/products/{id}", s.saveProduct)
-	m.HandleFunc("DELETE /api/products/{id}", s.remove(`DELETE FROM products WHERE id=$1`))
-	m.HandleFunc("POST /api/products/{id}/photos", s.addPhoto)
-	m.HandleFunc("GET /api/photos/{id}", s.getPhoto)
-	m.HandleFunc("DELETE /api/photos/{id}", s.remove(`DELETE FROM photos WHERE id=$1`))
-	m.HandleFunc("POST /api/products/{id}/wears", s.addWear)
-	m.HandleFunc("GET /api/looks", s.listLooks)
-	m.HandleFunc("POST /api/looks", s.addLook)
-	m.HandleFunc("DELETE /api/looks/{id}", s.remove(`DELETE FROM looks WHERE id=$1`))
-	m.HandleFunc("GET /api/lookup/database", lookupDatabase)
-	m.HandleFunc("POST /api/lookup/ai", lookupAI)
+	m.HandleFunc("POST /api/register", s.register)
+	m.HandleFunc("POST /api/login", s.login)
+	m.HandleFunc("POST /api/logout", s.logout)
+
+	// everything below needs a login
+	private := func(pattern string, h http.HandlerFunc) { m.HandleFunc(pattern, s.signedIn(h)) }
+	private("GET /api/me", s.me)
+	private("GET /api/products", s.listProducts)
+	private("POST /api/products", s.saveProduct)
+	private("PUT /api/products/{id}", s.saveProduct)
+	private("DELETE /api/products/{id}", s.remove(`DELETE FROM products WHERE id=$1 AND user_id=$2`))
+	private("POST /api/products/{id}/photos", s.addPhoto)
+	private("GET /api/photos/{id}", s.getPhoto)
+	private("DELETE /api/photos/{id}", s.remove(`DELETE FROM photos WHERE id=$1
+		AND product_id IN (SELECT id FROM products WHERE user_id=$2)`))
+	private("POST /api/products/{id}/wears", s.addWear)
+	private("GET /api/looks", s.listLooks)
+	private("POST /api/looks", s.addLook)
+	private("DELETE /api/looks/{id}", s.remove(`DELETE FROM looks WHERE id=$1 AND user_id=$2`))
+	private("GET /api/lookup/database", lookupDatabase)
+	private("POST /api/lookup/ai", lookupAI)
 	return requireHeader(m)
 }
 
